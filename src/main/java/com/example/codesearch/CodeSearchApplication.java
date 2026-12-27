@@ -2,6 +2,7 @@ package com.example.codesearch;
 
 import com.example.codesearch.config.CodeSearchProperties;
 import com.example.codesearch.service.CodeSearchService;
+import com.example.codesearch.service.NoteService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
@@ -18,6 +19,9 @@ public class CodeSearchApplication implements CommandLineRunner {
     private CodeSearchService codeSearchService;
 
     @Autowired
+    private NoteService noteService;
+
+    @Autowired
     private CodeSearchProperties properties;
 
     public static void main(String[] args) {
@@ -26,7 +30,8 @@ public class CodeSearchApplication implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        // Index the folders on startup
+        // Index the notes and folders on startup
+        noteService.refresh();
         codeSearchService.indexFolders(properties.sources().folders());
     }
 }

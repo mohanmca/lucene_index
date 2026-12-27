@@ -70,6 +70,7 @@ class OutlookSearchTest {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) {
         registry.add("codesearch.index-path", () -> temp.resolve("index").toString());
+        registry.add("codesearch.notes.folder", () -> temp.resolve("notes").toString());
         registry.add("codesearch.sources.folders[0]", () -> temp.resolve("repo").toString());
         registry.add("codesearch.sources.outlook.enabled", () -> "true");
         registry.add("codesearch.sources.outlook.refresh", () -> "1h");

@@ -4,7 +4,7 @@ import type { Range } from './text';
 interface Item {
     path: string;
     title: string;
-    category: 'code' | 'document' | 'email';
+    category: 'code' | 'document' | 'email' | 'note';
     extension: string | null;
     person: string | null;
     folder: string | null;
@@ -36,7 +36,7 @@ export interface IndexedDocument extends Item {
 }
 
 export interface Suggestion {
-    kind: 'person' | 'symbol' | 'file' | 'email';
+    kind: 'person' | 'symbol' | 'note' | 'file' | 'email';
     label: string;
     detail: string | null;
     path: string | null;
@@ -49,6 +49,30 @@ async function get<T>(url: string, signal: AbortSignal): Promise<T> {
         throw new Error(`The server answered with status ${response.status}`);
     }
     return await response.json() as T;
+}
+
+export const NOTE_CHANGED = 'The note was changed in the meantime';
+
+async function send(url: string, method: string, body?: object): Promise<Response> {
+    const response = await fetch(url, {
+        method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    if (!response.ok) {
+        throw new Error(response.status === 409 ? NOTE_CHANGED : `The server answered with status ${response.status}`);
+    }
+    return response;
+}
+
+/** Saves a new note, or a changed one if it has a path. Answers with the path. */
+export async function saveNote(path: string | null, text: string, was: string | null): Promise<string> {
+    const response = path === null
+        ? await send('/notes', 'POST', { text })
+        : await send(`/notes?${new URLSearchParams({ path })}`, 'PUT', { text, was });
+    return (await response.json() as { path: string }).path;
+}
+
+export async function deleteNote(path: string): Promise<void> {
+    await send(`/notes?${new URLSearchParams({ path })}`, 'DELETE');
 }
 
 export function search(what: Search, signal: AbortSignal): Promise<SearchResponse> {

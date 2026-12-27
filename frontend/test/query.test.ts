@@ -39,3 +39,7 @@ test('personName hides the address when there is a name', () => {
     expect(personName('Ann Lee <ann@example.com>')).toBe('Ann Lee');
     expect(personName('ann@example.com')).toBe('ann@example.com');
 });
+
+test('notes are a type', () => {
+    expect(extractFilters('type:notes port', true)).toEqual({ text: 'port', filters: { type: 'note' } });
+});

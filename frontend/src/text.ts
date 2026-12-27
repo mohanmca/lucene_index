@@ -22,6 +22,11 @@ export function segments(text: string, ranges: Range[]): Segment[] {
     return result;
 }
 
+/** Whether a key press belongs to text that is being written, so that it can't be a shortcut. */
+export function isTyping(event: KeyboardEvent): boolean {
+    return event.target instanceof Element && event.target.closest('input, textarea, dialog') !== null;
+}
+
 export function lineNumbers(first: number, text: string): string {
     const count = text.split('\n').length;
     return Array.from({ length: count }, (_, i) => first + i).join('\n');

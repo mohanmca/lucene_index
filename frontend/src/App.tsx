@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import { search as runSearch, type SearchResponse } from './api';
 import { Filters } from './Filters';
+import { NoteForm, type Editing } from './NoteForm';
 import { Preview } from './Preview';
 import { EMPTY, fromParams, isEmpty, toParams, type Search } from './query';
 import { remember } from './recent';
 import { Results } from './Results';
 import { SearchBox } from './SearchBox';
+import { isTyping } from './text';
 import { applyTheme, chosenTheme } from './theme';
 
 interface Place {
@@ -46,6 +48,9 @@ export function App() {
     const [response, setResponse] = useState<SearchResponse | null>(null);
     const [error, setError] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [writing, setWriting] = useState<{ note: Editing } | null>(null);
+    const [saved, setSaved] = useState<string | null>(null);
+    const [revision, setRevision] = useState(0);
     const [theme, setTheme] = useState(chosenTheme);
     const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
     const { search, open, line, source } = place;
@@ -86,7 +91,25 @@ export function App() {
         });
         document.title = search.q ? `${search.q} · Code Search` : 'Code Search';
         return () => request.abort();
-    }, [key]);
+    }, [key, revision]);
+
+    useEffect(() => {
+        const write = (event: KeyboardEvent) => {
+            if (event.key.toLowerCase() === 'n' && !event.ctrlKey && !event.metaKey && !event.altKey && !isTyping(event)) {
+                event.preventDefault();
+                setWriting({ note: null });
+            }
+        };
+        document.addEventListener('keydown', write);
+        return () => document.removeEventListener('keydown', write);
+    }, []);
+
+    useEffect(() => {
+        if (saved) {
+            const timer = setTimeout(() => setSaved(null), 8000);
+            return () => clearTimeout(timer);
+        }
+    }, [saved]);
 
     function go(next: Place) {
         const address = toAddress(next);
@@ -105,7 +128,9 @@ export function App() {
     const close = () => go({ ...place, ...CLOSED });
     const otherTheme = (theme ?? (systemDark ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark';
 
-    return (
+    const scheme = theme ?? 'light dark';
+
+    return (<>
         <div class="app" data-preview={open !== null} data-loading={loading}
             onKeyDown={event => { if (event.key === 'Escape' && open && !event.defaultPrevented) close(); }}>
             <header class="top">
@@ -116,6 +141,8 @@ export function App() {
                 <SearchBox search={search} onSearch={changeSearch}
                     onOpen={(path, at) => go({ ...place, open: path, line: at, source: at !== null })}
                     onLeaveDown={() => document.querySelector<HTMLElement>('.result')?.focus()} />
+                <button type="button" class="new-note" title="New note (N)"
+                    onClick={() => setWriting({ note: null })}>New note</button>
                 <button type="button" class="theme" onClick={() => {
                     applyTheme(otherTheme);
                     setTheme(otherTheme);
@@ -130,15 +157,30 @@ export function App() {
                 {!error && isEmpty(search) && <Start onSearch={changeSearch} />}
             </main>
             {open && <Preview path={open} line={line} source={source} q={search.q}
-                scheme={theme ?? 'light dark'} onClose={close} />}
+                scheme={scheme} revision={revision} onEdit={note => setWriting({ note })}
+                onDeleted={() => { setRevision(revision + 1); close(); }} onClose={close} />}
         </div>
-    );
+        {writing && <NoteForm note={writing.note} scheme={scheme} onClose={() => setWriting(null)}
+            onSaved={path => {
+                setWriting(null);
+                setRevision(revision + 1);
+                // A changed note is already open; a new one shouldn't get in the way of what is on screen
+                setSaved(writing.note ? null : path);
+            }} />}
+        <p class="saved" role="status">
+            {saved && <>Note saved <button type="button" onClick={() => {
+                go({ ...place, open: saved, line: null, source: false });
+                setSaved(null);
+            }}>Open</button></>}
+        </p>
+    </>);
 }
 
 function Start({ onSearch }: { onSearch: (search: Search) => void }) {
     const examples: [string, Search][] = [
         ['Newest email', { ...EMPTY, filters: { type: 'email' } }],
         ['Recently changed code', { ...EMPTY, filters: { type: 'code' } }],
+        ['Notes', { ...EMPTY, filters: { type: 'note' } }],
         ['Documents', { ...EMPTY, filters: { type: 'document' } }],
     ];
     return (
@@ -150,7 +192,7 @@ function Start({ onSearch }: { onSearch: (search: Search) => void }) {
             </div>
             <h2>Narrow it down as you type</h2>
             <dl>
-                <dt><code>type:code</code></dt><dd>code, document or email</dd>
+                <dt><code>type:code</code></dt><dd>code, document, note or email</dd>
                 <dt><code>ext:java</code></dt><dd>one kind of file</dd>
                 <dt><code>from:ann</code></dt><dd>email from a person</dd>
                 <dt><code>after:2026-01</code></dt><dd>since a day, month or year; <code>before:</code> works too</dd>

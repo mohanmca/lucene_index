@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.unit.DataSize;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
@@ -11,6 +12,7 @@ import java.util.List;
 public record CodeSearchProperties(
         @DefaultValue("./index") String indexPath,
         @DefaultValue Sources sources,
+        @DefaultValue Notes notes,
         @DefaultValue Types types,
         @DefaultValue Search search) {
 
@@ -23,6 +25,14 @@ public record CodeSearchProperties(
             @DefaultValue({".git", "node_modules", "target", "build", "dist"}) List<String> exclude,
             @DefaultValue("1MB") DataSize maxFileSize,
             @DefaultValue Outlook outlook) {
+    }
+
+    /** @param folder where notes are kept, as one Markdown file each; created with the first note */
+    public record Notes(@DefaultValue("./notes") String folder) {
+
+        public Path path() {
+            return Path.of(folder).toAbsolutePath().normalize();
+        }
     }
 
     /** File extensions that count as code and as documents. Other files are not indexed. */

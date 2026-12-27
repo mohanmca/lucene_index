@@ -30,7 +30,7 @@ public class SuggestService {
     private static final int CANDIDATES = 200;
 
     /**
-     * @param kind   person, symbol, file or email
+     * @param kind   person, symbol, note, file or email
      * @param label  what to show
      * @param detail where it is, or who sent it
      * @param path   the item to open; null for a person
@@ -55,6 +55,7 @@ public class SuggestService {
             List<Suggestion> suggestions = new ArrayList<>();
             suggestions.addAll(best(words, people(searcher, words)));
             suggestions.addAll(best(words, symbols(searcher, words)));
+            suggestions.addAll(best(words, titles(searcher, words, "note", "note")));
             suggestions.addAll(best(words, titles(searcher, words, "file", "code", "document")));
             // The newest emails are more useful than those with the shortest subject
             suggestions.addAll(titles(searcher, words, "email", "email").stream()

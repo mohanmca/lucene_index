@@ -40,10 +40,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Fills the index. Each file or email becomes one "main" document for keyword search,
+ * Fills the index. Each file, email or note becomes one "main" document for keyword search,
  * and one "chunk" document per piece of text for vector search.
  * Mail and files can be saved at the same time, so that mail needn't wait for a large folder.
  */
@@ -54,6 +55,7 @@ public class CodeSearchService {
 
     static final String FOLDER = "folder";
     static final String OUTLOOK = "outlook";
+    static final String NOTES = "notes";
 
     // The model reads about 512 tokens at a time, so text is embedded in overlapping chunks
     private static final int CHUNK_LINES = 30;
@@ -62,6 +64,8 @@ public class CodeSearchService {
     private static final Duration PUBLISH_INTERVAL = Duration.ofSeconds(10);
     /** Ends the stamp of a file that has no vectors yet. */
     private static final String WORDS_ONLY = " words only";
+    /** Longer notes share the work with the threads that files use. */
+    private static final int FEW_CHUNKS = 4;
 
     /** What the index knows about an email, for finding out what changed. */
     public record IndexedEmail(String id, String folder, String modified) {
@@ -70,7 +74,7 @@ public class CodeSearchService {
     record Chunk(int line, String text) {
     }
 
-    /** The searchable facts about a file or email. Person and folder are for email only. */
+    /** The searchable facts about a file, email or note. Person and folder are for email only. */
     private record Item(String source, String category, String path, String title, String extension,
                         Instant date, String person, String folder) {
     }
@@ -106,7 +110,7 @@ public class CodeSearchService {
                 index.writer().deleteDocuments(new Term("source", OUTLOOK));
             }
 
-            Map<String, String> indexed = indexedFiles();
+            Map<String, String> indexed = stamps(FOLDER);
             Map<Path, BasicFileAttributes> found = new LinkedHashMap<>();
             for (String folder : folders) {
                 Path root = Path.of(folder).toAbsolutePath().normalize();
@@ -136,7 +140,7 @@ public class CodeSearchService {
             }
             // Whatever is left was indexed before and no longer exists
             for (String path : indexed.keySet()) {
-                index.writer().deleteDocuments(new Term("path", path));
+                delete(FOLDER, path);
             }
             index.publish();
             log.info("Files: {} updated, {} removed, {} in total", updated, indexed.size(), found.size());
@@ -176,17 +180,19 @@ public class CodeSearchService {
         return true;
     }
 
-    private static String stamp(BasicFileAttributes attributes) {
+    static String stamp(BasicFileAttributes attributes) {
         return attributes.lastModifiedTime().toMillis() + "-" + attributes.size();
     }
 
     private void findFiles(Path root, Map<Path, BasicFileAttributes> found) throws IOException {
         List<String> excluded = properties.sources().exclude();
         long maxSize = properties.sources().maxFileSize().toBytes();
+        Path notes = properties.notes().path();
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attributes) {
-                boolean skip = !folder.equals(root) && excluded.contains(folder.getFileName().toString());
+                boolean skip = folder.equals(notes) // NoteService takes care of these
+                        || !folder.equals(root) && excluded.contains(folder.getFileName().toString());
                 return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
 
@@ -226,18 +232,46 @@ public class CodeSearchService {
             }
         }
         try {
-            save(item, main, content, withVectors);
+            save(item, main, content, withVectors ? embeddingService::embedAll : null);
         } catch (IllegalArgumentException e) {
             log.warn("Could not index {}: {}", file, e.toString()); // text that Lucene refuses
         }
     }
 
-    private Map<String, String> indexedFiles() throws IOException {
+    /** The path of every indexed file of a source, with what it was like when it was indexed. */
+    private Map<String, String> stamps(String source) throws IOException {
         Map<String, String> files = new HashMap<>();
-        for (Document doc : mainDocuments(FOLDER)) {
+        for (Document doc : mainDocuments(source)) {
             files.put(doc.get("path"), doc.get("stamp"));
         }
         return files;
+    }
+
+    private void delete(String source, String path) throws IOException {
+        index.writer().deleteDocuments(new BooleanQuery.Builder()
+                .add(new TermQuery(new Term("path", path)), BooleanClause.Occur.FILTER)
+                .add(new TermQuery(new Term("source", source)), BooleanClause.Occur.FILTER)
+                .build());
+    }
+
+    Map<String, String> indexedNotes() throws IOException {
+        return stamps(NOTES);
+    }
+
+    void saveNote(Path file, String title, String body, Instant date, String stamp) throws IOException {
+        Item item = new Item(NOTES, "note", file.toString(), title, null, date, null, null);
+        Document main = mainDocument(item, body);
+        main.add(new StoredField("stamp", stamp));
+        save(item, main, body, texts -> texts.size() <= FEW_CHUNKS
+                ? embeddingService.embedNow(texts) : embeddingService.embedAll(texts));
+        index.publish();
+    }
+
+    void removeNotes(Collection<String> paths) throws IOException {
+        for (String path : paths) {
+            delete(NOTES, path);
+        }
+        index.publish();
     }
 
     public Map<String, IndexedEmail> indexedEmails() throws IOException {
@@ -293,7 +327,7 @@ public class CodeSearchService {
             main.add(new StoredField("emailId", email.id()));
             main.add(new StoredField("stamp", email.modified()));
             email.attachments().forEach(name -> main.add(new StoredField("attachment", name)));
-            save(item, main, content.toString(), true);
+            save(item, main, content.toString(), embeddingService::embedAll);
         }
         index.publish();
     }
@@ -302,12 +336,14 @@ public class CodeSearchService {
         return "outlook:" + id;
     }
 
-    private void save(Item item, Document main, String content, boolean withVectors) throws IOException {
+    /** @param embedder turns the pieces of the content into vectors; null to leave those out for now */
+    private void save(Item item, Document main, String content, Function<List<String>, List<float[]>> embedder)
+            throws IOException {
         List<Document> documents = new ArrayList<>();
         documents.add(main);
 
-        List<Chunk> chunks = withVectors ? chunk(content) : List.of();
-        List<float[]> vectors = embeddingService.embedAll(
+        List<Chunk> chunks = embedder == null ? List.of() : chunk(content);
+        List<float[]> vectors = chunks.isEmpty() ? List.of() : embedder.apply(
                 chunks.stream().map(chunk -> item.title() + "\n" + chunk.text()).toList());
         for (int i = 0; i < chunks.size(); i++) {
             Document doc = baseDocument(item, "chunk");

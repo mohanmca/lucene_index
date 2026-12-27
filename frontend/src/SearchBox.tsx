@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { suggest, type Suggestion } from './api';
 import { extractFilters, filterLabel, FILTER_NAMES, personName, TYPES, type FilterName, type Search } from './query';
 import { recentSearches } from './recent';
+import { isTyping } from './text';
 
 type Option =
     | { group: 'Recent'; label: string; run: string }
     | { group: 'Filters' | 'People'; label: string; detail?: string; filter: [FilterName, string] }
-    | { group: 'Code' | 'Files' | 'Email'; label: string; detail: string; path: string; line: number | null };
+    | { group: 'Code' | 'Notes' | 'Files' | 'Email'; label: string; detail: string; path: string; line: number | null };
 
 interface Props {
     search: Search;
@@ -22,7 +23,7 @@ function toOption(suggestion: Suggestion): Option {
     if (kind === 'person') {
         return { group: 'People', label: personName(label), detail: label, filter: ['from', label] };
     }
-    const group = kind === 'symbol' ? 'Code' : kind === 'file' ? 'Files' : 'Email';
+    const group = kind === 'symbol' ? 'Code' : kind === 'note' ? 'Notes' : kind === 'file' ? 'Files' : 'Email';
     return { group, label, detail: detail ?? '', path: path ?? '', line };
 }
 
@@ -52,8 +53,7 @@ export function SearchBox({ search, onSearch, onOpen, onLeaveDown }: Props) {
 
     useEffect(() => {
         const focus = (event: KeyboardEvent) => {
-            const typing = event.target instanceof HTMLInputElement;
-            if ((event.key === '/' && !typing) || (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey))) {
+            if ((event.key === '/' && !isTyping(event)) || (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey))) {
                 event.preventDefault();
                 input.current?.focus();
                 input.current?.select();
@@ -166,7 +166,7 @@ export function SearchBox({ search, onSearch, onOpen, onLeaveDown }: Props) {
                         </button>
                     );
                 })}
-                <input ref={input} type="text" value={text} placeholder="Search code, documents and email"
+                <input ref={input} type="text" value={text} placeholder="Search code, documents, notes and email"
                     role="combobox" aria-label="Search" aria-expanded={shown} aria-controls="suggestions"
                     aria-autocomplete="list" aria-activedescendant={current >= 0 ? `option-${current}` : undefined}
                     autocomplete="off" spellcheck={false}

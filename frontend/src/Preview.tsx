@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { openDocument, type IndexedDocument } from './api';
+import { deleteNote, openDocument, type IndexedDocument } from './api';
 import { Marked } from './Marked';
+import type { Editing } from './NoteForm';
 import { formatOf, prefersRendered, rememberRendered, renderDocument } from './previewFormat';
 import { RenderedPreview } from './RenderedPreview';
 import { formatDate, lineNumbers } from './text';
@@ -13,10 +14,14 @@ interface Props {
     source: boolean;
     q: string;
     scheme: ColorScheme;
+    /** Goes up when notes changed, so that what is shown may be out of date. */
+    revision: number;
+    onEdit: (note: Editing) => void;
+    onDeleted: () => void;
     onClose: () => void;
 }
 
-export function Preview({ path, line, source, q, scheme, onClose }: Props) {
+export function Preview({ path, line, source, q, scheme, revision, onEdit, onDeleted, onClose }: Props) {
     const [doc, setDoc] = useState<IndexedDocument | null>(null);
     const [error, setError] = useState(false);
     const [match, setMatch] = useState(0);
@@ -24,6 +29,7 @@ export function Preview({ path, line, source, q, scheme, onClose }: Props) {
     const [rendering, setRendering] = useState(() => ({
         markdown: prefersRendered('markdown'), html: prefersRendered('html'),
     }));
+    const [deleting, setDeleting] = useState<'asked' | 'failed' | null>(null);
     const [sourceLeft, setSourceLeft] = useState(false);
     const body = useRef<HTMLDivElement>(null);
     // Where the source was left when switching to the rendered page
@@ -50,6 +56,7 @@ export function Preview({ path, line, source, q, scheme, onClose }: Props) {
         const request = new AbortController();
         setError(false);
         setCopied(false);
+        setDeleting(null);
         openDocument(path, q, request.signal).then(loaded => {
             setDoc(loaded);
             setMatch(0);
@@ -60,7 +67,7 @@ export function Preview({ path, line, source, q, scheme, onClose }: Props) {
             }
         });
         return () => request.abort();
-    }, [path, q]);
+    }, [path, q, revision]);
 
     // Start at the line that was asked for, or else at the first match
     useLayoutEffect(() => {
@@ -114,7 +121,21 @@ export function Preview({ path, line, source, q, scheme, onClose }: Props) {
         setCopied(true);
     }
 
+    async function remove() {
+        if (deleting !== 'asked') {
+            setDeleting('asked');
+            return;
+        }
+        try {
+            await deleteNote(path);
+            onDeleted();
+        } catch {
+            setDeleting('failed');
+        }
+    }
+
     const email = current?.category === 'email';
+    const note = current?.category === 'note';
     return (
         <aside class="preview" aria-label="Preview">
             <header>
@@ -127,10 +148,17 @@ export function Preview({ path, line, source, q, scheme, onClose }: Props) {
                     </>}
                     {format &&
                         <button type="button" class="switch" role="switch" aria-checked={wanted} onClick={switchView}>Preview</button>}
-                    {current && !email &&
+                    {current && note && <>
+                        <button type="button" onClick={() => onEdit({ path, text: current.content })}>Edit</button>
+                        <button type="button" onClick={remove} onBlur={() => setDeleting(null)}>
+                            {deleting === 'asked' ? 'Move to trash?' : 'Delete'}
+                        </button>
+                    </>}
+                    {current && !email && !note &&
                         <button type="button" onClick={copyPath}>{copied ? 'Copied' : 'Copy path'}</button>}
                     <button type="button" aria-label="Close preview" onClick={onClose}>×</button>
                 </div>
+                {deleting === 'failed' && <p role="alert">The note wasn’t deleted. Check that the app is running, then try again.</p>}
                 {current && (
                     <p>
                         {email ? `${current.person} · ${formatDate(current.date, true)} · ${current.folder}`

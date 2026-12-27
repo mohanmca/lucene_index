@@ -40,7 +40,7 @@ mark.current { background: var(--mark-now); }
 .top {
     grid-area: top;
     display: grid;
-    grid-template-columns: 184px minmax(0, 760px) 1fr;
+    grid-template-columns: 184px minmax(0, 760px) 1fr auto;
     align-items: center;
     gap: 16px;
     padding: 12px 16px;
@@ -48,6 +48,9 @@ mark.current { background: var(--mark-now); }
     border-bottom: 1px solid var(--line);
 }
 .home { color: inherit; font-weight: 650; text-decoration: none; padding-left: 8px; }
+button:disabled { opacity: .5; cursor: default; }
+.new-note { justify-self: end; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; white-space: nowrap; }
+.new-note:hover { border-color: var(--accent); color: var(--accent); }
 .theme { justify-self: end; padding: 4px 10px; border-radius: 5px; color: var(--quiet); font-size: 13px; white-space: nowrap; }
 .theme:hover { background: var(--hover); color: var(--ink); }
 .search-box { position: relative; }
@@ -122,8 +125,8 @@ main > section { max-width: 920px; }
 .snippet { display: flex; gap: 12px; margin-top: 7px; line-height: 1.55; }
 .numbers { margin: 0; color: var(--quiet); opacity: .75; text-align: right; white-space: pre; user-select: none; font-variant-numeric: tabular-nums; }
 .snippet .lines { white-space: pre; overflow: hidden; min-width: 0; }
-.snippet:is(.email, .document) { font-family: inherit; font-size: 14px; }
-.snippet:is(.email, .document) .lines { white-space: pre-line; overflow-wrap: anywhere; }
+.snippet:is(.email, .document, .note) { font-family: inherit; font-size: 14px; }
+.snippet:is(.email, .document, .note) .lines { white-space: pre-line; overflow-wrap: anywhere; }
 
 .nothing, .start { padding: 12px; }
 .nothing p { margin-top: 8px; color: var(--quiet); }
@@ -147,7 +150,7 @@ main > section { max-width: 920px; }
 .actions button { min-width: 28px; padding: 3px 8px; border-radius: 5px; text-align: center; }
 .actions button:hover { background: var(--hover); }
 /* Specific enough to win from .actions button */
-.actions .switch { display: flex; align-items: center; gap: 7px; }
+.actions .switch, .note-form .switch { display: flex; align-items: center; gap: 7px; }
 .switch::before {
     content: ""; width: 28px; height: 16px; border-radius: 8px;
     background: radial-gradient(circle at 8px 8px, var(--surface) 5.5px, transparent 6px) var(--quiet);
@@ -163,9 +166,36 @@ main > section { max-width: 920px; }
 .rendered.html { color-scheme: light; background: #fff; }
 .text { display: flex; gap: 16px; padding: 12px 16px; width: max-content; min-width: 100%; }
 .text pre { margin: 0; line-height: 1.55; }
-.text:is(.email, .document) { width: auto; }
-.text:is(.email, .document) .lines { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
+.text:is(.email, .document, .note) { width: auto; }
+.text:is(.email, .document, .note) .lines { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
 .gone { padding: 16px; color: var(--quiet); }
+
+/* Writing a note */
+.note-form {
+    width: min(720px, calc(100vw - 32px)); height: min(560px, calc(100dvh - 32px)); padding: 0;
+    color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+}
+.note-form[open] { display: flex; flex-direction: column; }
+.note-form::backdrop { background: rgb(0 0 0 / .35); }
+.note-form header { display: flex; justify-content: space-between; padding: 14px 16px 10px; font-size: 13px; }
+.note-form :is(textarea, iframe) { flex: 1; min-height: 0; }
+.note-form textarea {
+    padding: 12px 16px; resize: none; border: solid var(--line); border-width: 1px 0; outline: 0;
+    font: inherit; color: inherit; background: var(--surface);
+}
+.note-form textarea:focus { border-color: var(--accent); }
+.note-form iframe { border: solid var(--line); border-width: 1px 0; }
+.problem { padding: 10px 16px 0; }
+.note-form footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; padding: 12px 16px; }
+.note-form footer span { margin-right: auto; color: var(--quiet); font-size: 13px; }
+.note-form footer button { padding: 5px 12px; border-radius: 6px; }
+.note-form footer button:not(:disabled, .primary):hover { background: var(--hover); }
+.note-form .primary { background: var(--accent); color: var(--on-accent); }
+.primary kbd { color: inherit; border-color: currentColor; margin-left: 6px; }
+.saved { position: fixed; z-index: 4; left: 50%; bottom: 20px; translate: -50%; padding: 9px 16px; border-radius: 8px;
+    background: var(--ink); color: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / .2); }
+.saved:empty { display: none; }
+.saved button { margin-left: 10px; font-weight: 600; text-decoration: underline; }
 
 /* Narrow windows: filters above the results, preview on top of them */
 @media (max-width: 900px) {
@@ -173,7 +203,7 @@ main > section { max-width: 920px; }
         grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
         grid-template-areas: "top" "filters" "main";
     }
-    .top { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    .top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
     .search-box { grid-area: 2 / 1 / auto / -1; }
     .preview header { grid-template-columns: minmax(0, 1fr); }
     .actions { flex-wrap: wrap; }

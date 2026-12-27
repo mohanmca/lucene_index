@@ -10,11 +10,11 @@ export interface Search {
 
 export const EMPTY: Search = { q: '', mode: 'keyword', filters: {} };
 export const FILTER_NAMES: FilterName[] = ['type', 'ext', 'from', 'after', 'before'];
-export const TYPES: Record<string, string> = { code: 'Code', document: 'Documents', email: 'Email' };
+export const TYPES: Record<string, string> = { code: 'Code', document: 'Documents', email: 'Email', note: 'Notes' };
 
 const TYPE_ALIASES: Record<string, string> = {
     code: 'code', document: 'document', documents: 'document', doc: 'document', docs: 'document',
-    email: 'email', emails: 'email', mail: 'email',
+    email: 'email', emails: 'email', mail: 'email', note: 'note', notes: 'note',
 };
 
 /** The usable form of a typed filter value, or null if it isn't one. */

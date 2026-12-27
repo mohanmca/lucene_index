@@ -4,7 +4,7 @@ import java.time.LocalDate;
 
 /**
  * @param q        the words to find; without them, everything that passes the filters is listed, newest first
- * @param category code, document or email
+ * @param category code, document, email or note
  * @param ext      a file extension, such as java
  * @param from     words from a sender's name or address
  * @param after    this day or later

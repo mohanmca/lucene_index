@@ -30,6 +30,9 @@ codesearch:
       # How far back to go, and how often to look for changes
       since: 365d
       refresh: 15m
+  notes:
+    # Your own notes, one Markdown file each. Other programs can edit them too
+    folder: ${user.home}/code-search-notes
   # File extensions; other files are not indexed
   types:
     code: [java, py, js, ts, tsx, cpp, c, h, html, css, php]

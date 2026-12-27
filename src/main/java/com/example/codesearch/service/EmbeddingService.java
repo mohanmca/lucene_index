@@ -55,6 +55,11 @@ public class EmbeddingService {
         return model.embed(QUERY_PREFIX + query).content().vector();
     }
 
+    /** For a few short texts that someone is waiting for: doesn't queue behind the texts of large files. */
+    public List<float[]> embedNow(List<String> texts) {
+        return texts.stream().map(text -> model.embed(text).content().vector()).toList();
+    }
+
     public List<float[]> embedAll(List<String> texts) {
         if (texts.isEmpty()) {
             return List.of();

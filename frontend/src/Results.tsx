@@ -17,7 +17,8 @@ function reason(result: Result): string | null {
         return null;
     }
     if (result.matchedIn.includes('name')) {
-        return result.category === 'email' ? 'Matched in subject' : 'Matched in file name';
+        return { email: 'Matched in subject', note: 'Matched in title', code: 'Matched in file name',
+            document: 'Matched in file name' }[result.category];
     }
     return result.matchedIn.includes('meaning') ? 'Similar meaning' : null;
 }
@@ -74,7 +75,7 @@ export function Results({ search, response, selected, onOpen, onSearch }: Props)
                         onClick={() => onOpen(result.path, result.snippet.line)}>
                         <span class="title">
                             <strong><Marked text={result.title} ranges={result.titleHighlights} /></strong>
-                            <span class="tag">{email ? 'email' : result.extension}</span>
+                            <span class="tag">{result.extension ?? result.category}</span>
                             <time dateTime={result.date}>{formatDate(result.date, email)}</time>
                         </span>
                         <span class="origin" title={email ? result.person ?? '' : result.path}>
