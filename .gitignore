@@ -1,0 +1,32 @@
+# Maven build output
+/target/
+*.class
+
+# Bun dependencies and generated browser bundle
+node_modules/
+*.tsbuildinfo
+/src/main/resources/static/script.js
+/src/main/resources/static/script.js.map
+
+# Lucene data and local repositories used as search inputs
+/index/
+/repo/
+
+# Local configuration and runtime diagnostics
+.env
+.env.*
+!.env.example
+*.log
+hs_err_pid*.log
+*.hprof
+
+# IDE and operating system files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
+Desktop.ini

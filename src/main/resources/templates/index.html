@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Code Search</title>
+    <script>
+        // The theme chosen in theme.ts, before anything is drawn
+        try {
+            document.documentElement.style.colorScheme = localStorage.getItem('code-search.theme') || '';
+        } catch (e) { /* storage is switched off */ }
+    </script>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div id="app"></div>
+    <script src="/script.js"></script>
+</body>
+</html>

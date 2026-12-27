@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: code-search
+  thymeleaf:
+    cache: false
+
+server:
+  # This computer only. The search has no login, so don't open it to the network.
+  address: 127.0.0.1
+  port: 8080
+
+codesearch:
+  index-path: ./index
+  sources:
+    folders:
+      - ./repo
+      - ${user.home}/git/memory_games
+      - ${user.home}/git/gohiringtrends
+    # Subfolders with these names are skipped, and so are larger files
+    exclude: [.git, node_modules, target, build, dist]
+    max-file-size: 1MB
+    outlook:
+      # Reads mail from classic Outlook (not the "new Outlook") for the signed-in Windows user
+      enabled: false
+      # inbox, sentitems, drafts, deleteditems, junkemail, or a path such as Inbox/Projects.
+      # Subfolders are not included automatically. For another mailbox, start with its name: Team Mailbox/Inbox
+      folders:
+        - inbox
+        - sentitems
+      # How far back to go, and how often to look for changes
+      since: 365d
+      refresh: 15m
+  # File extensions; other files are not indexed
+  types:
+    code: [java, py, js, ts, tsx, cpp, c, h, html, css, php]
+    document: [md, txt, adoc]
+  search:
+    max-results: 50
+
+git:
+  repository-path: ./repo
+
+logging:
+  level:
+    com.example.codesearch: DEBUG
