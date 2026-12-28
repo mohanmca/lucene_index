@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
-import { daysAgo, lineNumbers, segments, shortFolder } from '../src/text';
+import { daysAgo, lineNumbers, rangesWithin, segments, shortFolder } from '../src/text';
+
+test('ranges are cut to a part of the text', () => {
+    expect(rangesWithin([[0, 2], [4, 8], [9, 12], [20, 21]], 5, 10)).toEqual([[0, 3], [4, 5]]);
+});
 
 test('segments keep all of the text', () => {
     expect(segments('one two', [[0, 3], [4, 7]])).toEqual([

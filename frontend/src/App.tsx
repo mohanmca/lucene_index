@@ -51,6 +51,8 @@ export function App() {
     const [writing, setWriting] = useState<{ note: Editing } | null>(null);
     const [saved, setSaved] = useState<string | null>(null);
     const [revision, setRevision] = useState(0);
+    // Only a changed note makes the preview load again, which loses the place in it
+    const [edits, setEdits] = useState(0);
     const [theme, setTheme] = useState(chosenTheme);
     const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
     const { search, open, line, source } = place;
@@ -157,7 +159,7 @@ export function App() {
                 {!error && isEmpty(search) && <Start onSearch={changeSearch} />}
             </main>
             {open && <Preview path={open} line={line} source={source} q={search.q}
-                scheme={scheme} revision={revision} onEdit={note => setWriting({ note })}
+                scheme={scheme} revision={edits} onEdit={note => setWriting({ note })}
                 onDeleted={() => { setRevision(revision + 1); close(); }} onClose={close} />}
         </div>
         {writing && <NoteForm note={writing.note} scheme={scheme} onClose={() => setWriting(null)}
@@ -166,6 +168,7 @@ export function App() {
                 setRevision(revision + 1);
                 // A changed note is already open; a new one shouldn't get in the way of what is on screen
                 setSaved(writing.note ? null : path);
+                setEdits(writing.note ? edits + 1 : edits);
             }} />}
         <p class="saved" role="status">
             {saved && <>Note saved <button type="button" onClick={() => {
@@ -180,6 +183,7 @@ function Start({ onSearch }: { onSearch: (search: Search) => void }) {
     const examples: [string, Search][] = [
         ['Newest email', { ...EMPTY, filters: { type: 'email' } }],
         ['Recently changed code', { ...EMPTY, filters: { type: 'code' } }],
+        ['Open questions', { ...EMPTY, filters: { status: 'open' } }],
         ['Notes', { ...EMPTY, filters: { type: 'note' } }],
         ['Documents', { ...EMPTY, filters: { type: 'document' } }],
     ];
@@ -192,9 +196,11 @@ function Start({ onSearch }: { onSearch: (search: Search) => void }) {
             </div>
             <h2>Narrow it down as you type</h2>
             <dl>
-                <dt><code>type:code</code></dt><dd>code, document, note or email</dd>
+                <dt><code>type:code</code></dt><dd>code, document, note, email or database</dd>
                 <dt><code>ext:java</code></dt><dd>one kind of file</dd>
                 <dt><code>from:ann</code></dt><dd>email from a person</dd>
+                <dt><code>tag:maven</code></dt><dd>notes with a tag; <code>kind:question</code> and <code>status:open</code> work too</dd>
+                <dt><code>db:name</code></dt><dd>one database from the settings; then <code>table:</code> lists its tables</dd>
                 <dt><code>after:2026-01</code></dt><dd>since a day, month or year; <code>before:</code> works too</dd>
                 <dt><code>"exact phrase"</code></dt><dd>words next to each other; <code>-word</code> leaves a word out</dd>
             </dl>

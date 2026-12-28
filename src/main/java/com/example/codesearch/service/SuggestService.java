@@ -30,9 +30,9 @@ public class SuggestService {
     private static final int CANDIDATES = 200;
 
     /**
-     * @param kind   person, symbol, note, file or email
+     * @param kind   person, symbol, note, file, row or email
      * @param label  what to show
-     * @param detail where it is, or who sent it
+     * @param detail where it is, or who sent it; for a row, its database and table
      * @param path   the item to open; null for a person
      * @param line   where a symbol is declared
      */
@@ -57,6 +57,7 @@ public class SuggestService {
             suggestions.addAll(best(words, symbols(searcher, words)));
             suggestions.addAll(best(words, titles(searcher, words, "note", "note")));
             suggestions.addAll(best(words, titles(searcher, words, "file", "code", "document")));
+            suggestions.addAll(best(words, titles(searcher, words, "row", "database")));
             // The newest emails are more useful than those with the shortest subject
             suggestions.addAll(titles(searcher, words, "email", "email").stream()
                     .distinct().limit(PER_GROUP).toList());
@@ -89,7 +90,11 @@ public class SuggestService {
                                            String... categories) throws IOException {
         return find(searcher, "title", words, categories).stream()
                 .map(doc -> new Suggestion(kind, doc.get("title"),
-                        kind.equals("email") ? doc.get("person") : doc.get("path"), doc.get("path"), null))
+                        switch (kind) {
+                            case "email" -> doc.get("person");
+                            case "row" -> doc.get("database") + " · " + doc.get("table");
+                            default -> doc.get("path");
+                        }, doc.get("path"), null))
                 .toList();
     }
 
@@ -103,6 +108,10 @@ public class SuggestService {
             anyCategory.add(new TermQuery(new Term("category", category)), BooleanClause.Occur.SHOULD);
         }
         query.add(anyCategory.build(), BooleanClause.Occur.FILTER);
+        if (List.of(categories).contains("database")) {
+            // Others only have a number, and there can be very many of them
+            query.add(new TermQuery(new Term("named", "yes")), BooleanClause.Occur.FILTER);
+        }
         for (String word : words) {
             query.add(new WildcardQuery(new Term(field, "*" + word + "*")), BooleanClause.Occur.FILTER);
         }
@@ -111,7 +120,7 @@ public class SuggestService {
         List<Document> documents = new ArrayList<>();
         Sort newest = new Sort(LongField.newSortField("date", true, SortedNumericSelector.Type.MAX));
         for (ScoreDoc hit : searcher.search(query.build(), CANDIDATES, newest).scoreDocs) {
-            documents.add(storedFields.document(hit.doc, Set.of("title", "path", "person", "symbolAt")));
+            documents.add(storedFields.document(hit.doc, Set.of("title", "path", "person", "symbolAt", "database", "table")));
         }
         return documents;
     }

@@ -1,5 +1,6 @@
 package com.example.codesearch.controller;
 
+import com.example.codesearch.service.NoteInfo;
 import com.example.codesearch.service.NoteService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -15,13 +16,21 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
+import java.util.List;
 
 @RestController
 @RequestMapping("/notes")
 public class NoteController {
 
-    /** @param was for a change: the text that it started from */
-    public record NoteText(String text, String was) {
+    /**
+     * @param was  for a change: the text that it started from
+     * @param tags for a change: null to leave the tags, type and status as they are
+     */
+    public record NoteText(String text, String was, List<String> tags, String kind, String status) {
+
+        NoteInfo info() {
+            return new NoteInfo(kind, status, tags);
+        }
     }
 
     public record Saved(String path) {
@@ -36,13 +45,13 @@ public class NoteController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Saved create(@RequestBody NoteText note) throws IOException {
-        return new Saved(notes.create(note.text()));
+        return new Saved(notes.create(note.text(), note.info()));
     }
 
     @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public Saved update(@RequestParam String path, @RequestBody NoteText note)
             throws IOException, NoteService.ChangedMeanwhileException {
-        notes.update(path, note.text(), note.was());
+        notes.update(path, note.text(), note.was(), note.tags() == null ? null : note.info());
         return new Saved(path);
     }
 

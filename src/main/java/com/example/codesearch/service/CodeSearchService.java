@@ -44,8 +44,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Fills the index. Each file, email or note becomes one "main" document for keyword search,
- * and one "chunk" document per piece of text for vector search.
+ * Fills the index. Each file, email, note or row becomes one "main" document for keyword search,
+ * and one "chunk" document per piece of text for vector search, which rows are left out of.
  * Mail and files can be saved at the same time, so that mail needn't wait for a large folder.
  */
 @Service
@@ -56,6 +56,7 @@ public class CodeSearchService {
     static final String FOLDER = "folder";
     static final String OUTLOOK = "outlook";
     static final String NOTES = "notes";
+    static final String DATABASE = "database";
 
     // The model reads about 512 tokens at a time, so text is embedded in overlapping chunks
     private static final int CHUNK_LINES = 30;
@@ -74,9 +75,12 @@ public class CodeSearchService {
     record Chunk(int line, String text) {
     }
 
-    /** The searchable facts about a file, email or note. Person and folder are for email only. */
+    /**
+     * The searchable facts about a file, email, note or row. Person and folder are for email, note for notes, and row
+     * for rows, which have no date.
+     */
     private record Item(String source, String category, String path, String title, String extension,
-                        Instant date, String person, String folder) {
+                        Instant date, String person, String folder, NoteInfo note, RowInfo row) {
     }
 
     private final SearchIndex index;
@@ -221,7 +225,7 @@ public class CodeSearchService {
             return;
         }
         Item item = new Item(FOLDER, category(file), file.toString(), file.getFileName().toString(),
-                extension(file), attributes.lastModifiedTime().toInstant(), null, null);
+                extension(file), attributes.lastModifiedTime().toInstant(), null, null, null, null);
 
         Document main = mainDocument(item, content);
         main.add(new StoredField("stamp", withVectors ? stamp(attributes) : stamp(attributes) + WORDS_ONLY));
@@ -241,7 +245,7 @@ public class CodeSearchService {
     /** The path of every indexed file of a source, with what it was like when it was indexed. */
     private Map<String, String> stamps(String source) throws IOException {
         Map<String, String> files = new HashMap<>();
-        for (Document doc : mainDocuments(source)) {
+        for (Document doc : mainDocuments(new TermQuery(new Term("source", source)))) {
             files.put(doc.get("path"), doc.get("stamp"));
         }
         return files;
@@ -258,12 +262,20 @@ public class CodeSearchService {
         return stamps(NOTES);
     }
 
-    void saveNote(Path file, String title, String body, Instant date, String stamp) throws IOException {
-        Item item = new Item(NOTES, "note", file.toString(), title, null, date, null, null);
-        Document main = mainDocument(item, body);
-        main.add(new StoredField("stamp", stamp));
-        save(item, main, body, texts -> texts.size() <= FEW_CHUNKS
-                ? embeddingService.embedNow(texts) : embeddingService.embedAll(texts));
+    /** The vectors for search by meaning. Making them can take seconds when the computer is busy. */
+    List<float[]> noteVectors(String title, String body) {
+        List<String> texts = texts(title, chunk(body));
+        return texts.size() <= FEW_CHUNKS ? embeddingService.embedNow(texts) : embeddingService.embedAll(texts);
+    }
+
+    /** @param vectors from noteVectors; null to make the note searchable by its words only for now */
+    void saveNote(Path file, NoteFile note, Instant date, String stamp, List<float[]> vectors)
+            throws IOException {
+        Item item = new Item(NOTES, "note", file.toString(), note.title(), null, date, null, null, note.info(), null);
+        Document main = mainDocument(item, note.body());
+        main.add(new TextField("tags", String.join(" ", note.info().tags()), Field.Store.NO));
+        main.add(new StoredField("stamp", vectors == null ? stamp + WORDS_ONLY : stamp));
+        save(item, main, note.body(), vectors == null ? null : texts -> vectors);
         index.publish();
     }
 
@@ -274,20 +286,65 @@ public class CodeSearchService {
         index.publish();
     }
 
+    /** The path of every indexed row of a database, with its stamp. */
+    Map<String, String> indexedRows(String database) throws IOException {
+        Map<String, String> rows = new HashMap<>();
+        for (Document doc : mainDocuments(new TermQuery(new Term(DATABASE, database)))) {
+            rows.put(doc.get("path"), doc.get("stamp"));
+        }
+        return rows;
+    }
+
+    /** Saves a row, which searches see after publish. */
+    void saveRow(String database, DatabaseRow row) throws IOException {
+        Item item = new Item(DATABASE, "database", row.path(database), row.title(), null, null, null, null, null,
+                new RowInfo(database, row.table()));
+        Document main = mainDocument(item, row.content());
+        main.add(new StoredField("stamp", row.stamp()));
+        if (row.named()) {
+            main.add(new StringField("named", "yes", Field.Store.NO)); // worth suggesting
+        }
+        for (int[] column : row.columns()) {
+            main.add(new StoredField("column", column[0] + " " + column[1] + " " + column[2]));
+        }
+        save(item, main, row.content(), null);
+    }
+
+    void removeRows(Collection<String> paths) throws IOException {
+        for (String path : paths) {
+            index.writer().deleteDocuments(new Term("path", path));
+        }
+    }
+
+    /** Forgets the databases that are no longer in the settings. */
+    void keepDatabases(Collection<String> names) throws IOException {
+        BooleanQuery.Builder others = new BooleanQuery.Builder()
+                .add(new TermQuery(new Term("source", DATABASE)), BooleanClause.Occur.FILTER);
+        for (String name : names) {
+            others.add(new TermQuery(new Term(DATABASE, name)), BooleanClause.Occur.MUST_NOT);
+        }
+        index.writer().deleteDocuments(others.build());
+        index.publish();
+    }
+
+    void publish() throws IOException {
+        index.publish();
+    }
+
     public Map<String, IndexedEmail> indexedEmails() throws IOException {
         Map<String, IndexedEmail> emails = new HashMap<>();
-        for (Document doc : mainDocuments(OUTLOOK)) {
+        for (Document doc : mainDocuments(new TermQuery(new Term("source", OUTLOOK)))) {
             String id = doc.get("emailId");
             emails.put(id, new IndexedEmail(id, doc.get("folder"), doc.get("stamp")));
         }
         return emails;
     }
 
-    /** All main documents of a source, without their contents. */
-    private List<Document> mainDocuments(String source) throws IOException {
+    /** All main documents that match, without their contents. */
+    private List<Document> mainDocuments(Query which) throws IOException {
         Query query = new BooleanQuery.Builder()
                 .add(new TermQuery(new Term("kind", "main")), BooleanClause.Occur.FILTER)
-                .add(new TermQuery(new Term("source", source)), BooleanClause.Occur.FILTER)
+                .add(which, BooleanClause.Occur.FILTER)
                 .build();
         return index.search(searcher -> {
             StoredFields storedFields = searcher.storedFields();
@@ -313,7 +370,7 @@ public class CodeSearchService {
             String person = email.senderAddress() == null || email.senderAddress().isBlank()
                     ? email.sender() : email.sender() + " <" + email.senderAddress() + ">";
             Item item = new Item(OUTLOOK, "email", emailPath(email.id()), subject, null,
-                    Instant.parse(email.received()), person, email.folder());
+                    Instant.parse(email.received()), person, email.folder(), null, null);
 
             StringBuilder content = new StringBuilder()
                     .append("From: ").append(person)
@@ -343,8 +400,7 @@ public class CodeSearchService {
         documents.add(main);
 
         List<Chunk> chunks = embedder == null ? List.of() : chunk(content);
-        List<float[]> vectors = chunks.isEmpty() ? List.of() : embedder.apply(
-                chunks.stream().map(chunk -> item.title() + "\n" + chunk.text()).toList());
+        List<float[]> vectors = chunks.isEmpty() ? List.of() : embedder.apply(texts(item.title(), chunks));
         for (int i = 0; i < chunks.size(); i++) {
             Document doc = baseDocument(item, "chunk");
             doc.add(new StoredField("chunk", chunks.get(i).text()));
@@ -353,6 +409,10 @@ public class CodeSearchService {
             documents.add(doc);
         }
         index.writer().updateDocuments(new Term("path", item.path()), documents);
+    }
+
+    private static List<String> texts(String title, List<Chunk> chunks) {
+        return chunks.stream().map(chunk -> title + "\n" + chunk.text()).toList();
     }
 
     private static Document mainDocument(Item item, String content) {
@@ -368,7 +428,9 @@ public class CodeSearchService {
         doc.add(new StringField("source", item.source(), Field.Store.NO));
         doc.add(new StringField("path", item.path(), Field.Store.YES));
         doc.add(new TextField("title", item.title(), Field.Store.YES));
-        doc.add(new LongField("date", item.date().toEpochMilli(), Field.Store.YES));
+        if (item.date() != null) {
+            doc.add(new LongField("date", item.date().toEpochMilli(), Field.Store.YES));
+        }
         addFilter(doc, "category", item.category());
         if (item.extension() != null) {
             addFilter(doc, "extension", item.extension());
@@ -379,6 +441,19 @@ public class CodeSearchService {
         }
         if (item.folder() != null) {
             doc.add(new StoredField("folder", item.folder()));
+        }
+        if (item.note() != null) {
+            if (item.note().kind() != null) {
+                addFilter(doc, "noteKind", item.note().kind());
+            }
+            if (item.note().status() != null) {
+                addFilter(doc, "noteStatus", item.note().status());
+            }
+            item.note().tags().forEach(tag -> addFilter(doc, "noteTag", tag));
+        }
+        if (item.row() != null) {
+            addFilter(doc, DATABASE, item.row().database());
+            addFilter(doc, "table", item.row().table());
         }
         return doc;
     }

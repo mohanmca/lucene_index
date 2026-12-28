@@ -1,6 +1,7 @@
 package com.example.codesearch.service;
 
 import com.example.codesearch.config.CodeSearchProperties;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -22,6 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Personal notes, each a Markdown file of its own. The files are what counts: they can be edited with other programs,
@@ -40,6 +44,8 @@ public class NoteService {
 
     private final CodeSearchService index;
     private final Path folder;
+    private final ExecutorService background = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().daemon().name("notes").factory());
 
     public NoteService(CodeSearchService index, CodeSearchProperties properties) {
         this.index = index;
@@ -47,7 +53,7 @@ public class NoteService {
     }
 
     /** @return the path of the new note */
-    public synchronized String create(String text) throws IOException {
+    public synchronized String create(String text, NoteInfo info) throws IOException {
         String body = usable(text);
         Files.createDirectories(folder);
         String name = LocalDate.now() + "-" + fileName(NoteFile.titleOf(body));
@@ -55,20 +61,24 @@ public class NoteService {
         for (int i = 2; Files.exists(file); i++) {
             file = folder.resolve(name + "-" + i + ".md");
         }
-        String frontMatter = "---\ncreated: " + Instant.now().truncatedTo(ChronoUnit.SECONDS) + "\n---\n\n";
-        write(file, frontMatter + body + "\n");
+        NoteFile empty = NoteFile.parse("---\ncreated: " + Instant.now().truncatedTo(ChronoUnit.SECONDS) + "\n---\n\n");
+        write(file, empty.frontMatterWith(info) + body + "\n");
         return file.toString();
     }
 
-    /** @param was the text that the edit started from */
-    public synchronized void update(String path, String text, String was) throws IOException, ChangedMeanwhileException {
+    /**
+     * @param was  the text that the edit started from
+     * @param info null to leave it as it is
+     */
+    public synchronized void update(String path, String text, String was, NoteInfo info)
+            throws IOException, ChangedMeanwhileException {
         String body = usable(text);
         Path file = existing(path);
         NoteFile current = NoteFile.parse(Files.readString(file));
         if (was == null || !current.body().equals(NoteFile.clean(was))) {
             throw new ChangedMeanwhileException();
         }
-        write(file, current.frontMatter() + body + "\n");
+        write(file, (info == null ? current.frontMatter() : current.frontMatterWith(info)) + body + "\n");
     }
 
     /** Moves the note to a folder that isn't searched, so that it can still be brought back by hand. */
@@ -92,7 +102,7 @@ public class NoteService {
             for (Path file : files()) {
                 String known = indexed.remove(file.toString());
                 try {
-                    if (!CodeSearchService.stamp(attributes(file)).equals(known)) {
+                    if (!stamp(attributes(file)).equals(known)) {
                         saveToIndex(file);
                         updated++;
                     }
@@ -124,12 +134,51 @@ public class NoteService {
         saveToIndex(file);
     }
 
+    /** Makes the note searchable by its words at once, and by its meaning a little later. */
     private void saveToIndex(Path file) throws IOException {
-        BasicFileAttributes attributes = attributes(file);
-        // Not readString, which refuses files in other encodings
-        NoteFile note = NoteFile.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+        saveToIndex(file, read(file), attributes(file), null);
+        background.execute(() -> addMeaning(file));
+    }
+
+    private void addMeaning(Path file) {
+        try {
+            BasicFileAttributes attributes = attributes(file);
+            NoteFile note = read(file);
+            List<float[]> vectors = index.noteVectors(note.title(), note.body());
+            synchronized (this) {
+                // Otherwise it was changed in the meantime, and that change takes care of itself
+                if (stamp(attributes).equals(stamp(attributes(file)))) {
+                    saveToIndex(file, note, attributes, vectors);
+                }
+            }
+        } catch (NoSuchFileException e) {
+            // Deleted in the meantime
+        } catch (IOException | RuntimeException e) {
+            log.warn("The note {} can't be found by meaning yet: {}", file, e.toString());
+        }
+    }
+
+    private void saveToIndex(Path file, NoteFile note, BasicFileAttributes attributes, List<float[]> vectors)
+            throws IOException {
         Instant date = note.created() != null ? note.created() : attributes.lastModifiedTime().toInstant();
-        index.saveNote(file, note.title(), note.body(), date, CodeSearchService.stamp(attributes));
+        index.saveNote(file, note, date, stamp(attributes), vectors);
+    }
+
+    private static NoteFile read(Path file) throws IOException {
+        // Not readString, which refuses files in other encodings
+        return NoteFile.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+    }
+
+    @PreDestroy
+    void close() throws InterruptedException {
+        // What isn't done yet is picked up by the next start
+        background.shutdownNow();
+        background.awaitTermination(10, TimeUnit.SECONDS);
+    }
+
+    /** Raise the number when more is indexed about notes, so that all are read again. */
+    private static String stamp(BasicFileAttributes attributes) {
+        return "2:" + CodeSearchService.stamp(attributes);
     }
 
     private static BasicFileAttributes attributes(Path file) throws IOException {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EMPTY, extractFilters, fromParams, personName, toParams, withFilter } from '../src/query';
+import { databaseNames, EMPTY, extractFilters, fromParams, personName, toParams, withFilter, withoutStrayTable } from '../src/query';
 
 describe('extractFilters', () => {
     test('takes filters out of the text', () => {
@@ -42,4 +42,52 @@ test('personName hides the address when there is a name', () => {
 
 test('notes are a type', () => {
     expect(extractFilters('type:notes port', true)).toEqual({ text: 'port', filters: { type: 'note' } });
+});
+
+test('notes can be filtered by type, tag and status', () => {
+    expect(extractFilters('kind:Question tag:#Memory status:open sleep', true)).toEqual({
+        text: 'sleep', filters: { kind: 'question', tag: 'memory', status: 'open' },
+    });
+    // Common in YAML and HTTP code
+    for (const text of ['kind:Deployment', 'status:200', 'kind:constructor']) {
+        expect(extractFilters(text, true)).toEqual({ text, filters: {} });
+    }
+});
+
+test('the automatic mode is left out of the address', () => {
+    expect(toParams({ ...EMPTY, q: 'x' }).toString()).toBe('q=x');
+    expect(fromParams(new URLSearchParams('q=x&mode=keyword')).mode).toBe('keyword');
+});
+
+describe('databases', () => {
+    const databases = [
+        { name: 'network-db', tables: ['hosts', 'Order Details'] }, { name: 'customer-db', tables: ['customers'] },
+    ];
+
+    test('are named with or without a space', () => {
+        for (const text of ['db:network-db router', 'db: network-db router', 'router DB:Network-DB']) {
+            expect(extractFilters(text, true, databases)).toEqual({ text: expect.stringMatching(/^router ?$/), filters: { db: 'network-db' } });
+        }
+        expect(extractFilters('db:network-db table:"order details" x', true, databases)).toEqual({
+            text: 'x', filters: { db: 'network-db', table: 'Order Details' },
+        });
+    });
+
+    test('that are unknown stay text, because code has such names too', () => {
+        for (const text of ['db: connect()', 'db:other', 'table: striped', 'display table:cell']) {
+            expect(extractFilters(text, true, databases)).toEqual({ text, filters: {} });
+        }
+    });
+
+    test('a name that is still being typed stays', () => {
+        expect(extractFilters('db: network-db', false, databases).filters).toEqual({});
+        expect(extractFilters('db: network-db ', false, databases).filters).toEqual({ db: 'network-db' });
+    });
+
+    test('offer their own tables', () => {
+        expect(databaseNames('table', databases, 'customer-db')).toEqual(['customers']);
+        expect(databaseNames('table', databases)).toHaveLength(3);
+        expect(withoutStrayTable({ db: 'customer-db', table: 'hosts' }, databases)).toEqual({ db: 'customer-db' });
+        expect(withoutStrayTable({ db: 'network-db', table: 'hosts' }, databases)).toEqual({ db: 'network-db', table: 'hosts' });
+    });
 });
