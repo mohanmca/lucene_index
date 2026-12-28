@@ -18,6 +18,9 @@ Java 25, Spring Boot 4.2.1, Lucene 10.6.1, JGit 8.0.0. The existing dependencies
 | 9 | Search Outlook email, with configurable folders | Built | For classic Outlook. Still needs a trial with a real Outlook; see phase 5 |
 | 10 | PowerShell for email if there is no API | Built | `outlook-classic.ps1` |
 | + | `usablity.md` | Mostly | The polish listed in phase 6 |
+| + | `RESULT_PREVIEW_PLAN.md` | Done | Highlighting inside the rendered page, and the plan's later enhancements |
+| + | `capture_requirement_plan.md` | Mostly | **Save as Note** and pinning; see phase 7 |
+| + | Search SQLite databases | Done | Phase 8 |
 | + | Java Vector API and Lucene vector search | Done | |
 | + | TypeScript frontend built with Bun | Done | |
 
@@ -182,3 +185,91 @@ excluding a sender or folder, opening in the original app, and a density switch.
 
 1 and 2 come first, because everything else builds on them. 3, 4 and 5 are independent of each other, except that reading
 attachments needs 4. Phase 6 can start after 3 and gains each source as it arrives.
+
+## Phase 7: Personal notes (`capture_requirement_plan.md`)
+
+**The first two steps are done:** quick capture, editing, deleting and searching, with one Markdown file per note; and
+tags, five note types, an open or answered status, filters for them, and answering questions by words and meaning together.
+Different from that plan:
+
+- `N` opens the form instead of `Ctrl+Shift+K`, which opens the console in Firefox and duplicates the tab in Edge.
+- The first line is the title, so that text is all that a note needs.
+- Deleting moves the file to a trash folder.
+
+**Next, in this order:**
+
+1. **Save as Note** for text selected in the source view, keeping the excerpt along with the file and line.
+2. Pinning.
+
+Reminders and flashcards are left out for now.
+
+## Phase 8: SQLite databases
+
+**Done,** except for what is listed under Later. Several SQLite files can be searched next to everything else. Each file gets a name in `application.yml`,
+and that name is what people search by: `db:network-db router`. The databases are only read, never changed.
+
+### Settings
+
+```yaml
+codesearch:
+  sources:
+    databases:
+      - name: network-db              # what db: finds; lower case, digits and dashes
+        file: C:/data/network.db
+        exclude: [audit_log, users.password_hash]   # tables, or single columns
+        titles: [hosts.hostname]      # optional: the column that names a row
+      - name: customer-db
+        file: C:/data/customers.db
+    database-refresh: 15m
+    max-rows-per-table: 100000
+```
+
+All tables are searched unless they are excluded, including tables that are added later. Two databases with the same name
+stop the app at the start with a clear message. A file that is missing only gives a warning, and what was indexed from it
+stays.
+
+### Searching
+
+- `db:` works like the other filters: typed, clicked on the left, shown as a chip, and kept in the address.
+- Typing `db:` lists the names from the settings at once, and more letters narrow the list: `db:net` offers `network-db`.
+  A space after the colon is fine too, as in `db: network-db`. `Tab` or `Enter` picks a name.
+- With a database chosen, `table:` lists its tables in the same way.
+- Without a filter, rows appear among the other results, marked with their database and table: `network-db · hosts`.
+- `type:database` searches all databases and nothing else.
+
+### How a row becomes a result
+
+- Each row is one result. Its text is one `column: value` line for every column, so column names can be searched as well.
+- The title is the column from `titles`, or else a column called `name`, `title` or similar, or else the table with the row number.
+- The preview shows the row as a table of columns and values.
+- Images and other binary values are left out, and very long texts are cut.
+- Views, and the internal tables that SQLite keeps for itself, are skipped.
+- Rows have no date of their own, so `after:` and `before:` leave them out.
+
+### Reading the files
+
+- `org.xerial:sqlite-jdbc` is the only new dependency. It brings SQLite along, so nothing has to be installed.
+- Files are opened read-only, and with a wait of five seconds in case another program is writing. Rows are read 1000 at a
+  time with no lock in between, so other programs can write too.
+- A database in WAL mode keeps recent changes in a `-wal` file beside it, and these are read as well. Without that file,
+  nobody has the database open, and it is opened as unchanging so that SQLite leaves no files of its own beside it.
+- SQLite doesn't record when a row changed. If the file and its `-wal` are the same as last time, nothing is read. Otherwise
+  the rows are read and compared by a checksum, and only changed ones are indexed again. The first look after a start
+  always reads everything, so changed settings count.
+- Rows are told apart by SQLite's own row number, which is the same as an integer primary key. Tables without one
+  (`WITHOUT ROWID`) use their primary key, and are left out if that is excluded.
+
+### Size and privacy
+
+- Search by meaning is off for databases at first. Preparing a text costs about 0.2 seconds of processor time, so 100,000
+  rows would take hours of it. It can become a setting per database, for tables with real text in them.
+- A table with more rows than the limit is indexed up to the limit, with a warning that names it.
+- The index holds readable copies of the rows. Leave out columns with passwords, tokens or personal data with `exclude`.
+
+### Later
+
+- Following foreign keys from the preview to related rows.
+- Search by meaning, as a setting per database.
+
+This is about searching databases that already exist. Where notes are kept is a separate matter: they stay Markdown files,
+although `PERSONAL_KNOWLEDGE_ENGINE_REQUIREMENTS.md` proposes a database for them.

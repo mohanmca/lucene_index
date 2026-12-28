@@ -164,6 +164,10 @@ main > section { max-width: 920px; }
 .hint:empty { padding: 0; }
 .rendered { display: block; width: 100%; height: 100%; border: 0; }
 .rendered.html { color-scheme: light; background: #fff; }
+table.row { border-collapse: collapse; width: 100%; }
+.row :is(th, td) { padding: 7px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.5; }
+.row th { width: 1%; min-width: 110px; max-width: 220px; font-weight: 500; color: var(--quiet); overflow-wrap: anywhere; }
+.row td { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text { display: flex; gap: 16px; padding: 12px 16px; width: max-content; min-width: 100%; }
 .text pre { margin: 0; line-height: 1.55; }
 .text:is(.email, .document, .note) { width: auto; }
@@ -185,6 +189,15 @@ main > section { max-width: 920px; }
 }
 .note-form textarea:focus { border-color: var(--accent); }
 .note-form iframe { border: solid var(--line); border-width: 1px 0; }
+.note-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px 0; font-size: 13px; }
+.note-info label { display: flex; align-items: center; gap: 7px; color: var(--quiet); }
+.note-info :is(select, input) {
+    font: inherit; font-size: 14px; color: var(--ink); background: var(--page);
+    border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px;
+}
+.note-info .tags { flex: 1; min-width: 200px; }
+.note-info .tags input { flex: 1; min-width: 0; }
+.note-info button { color: var(--accent); }
 .problem { padding: 10px 16px 0; }
 .note-form footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; padding: 12px 16px; }
 .note-form footer span { margin-right: auto; color: var(--quiet); font-size: 13px; }

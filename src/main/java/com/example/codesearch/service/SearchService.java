@@ -34,8 +34,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 @Service
 public class SearchService {
@@ -46,22 +48,32 @@ public class SearchService {
     // Usual constant for reciprocal rank fusion
     private static final int RRF_K = 60;
     private static final int MAX_FACET_VALUES = 8;
+    private static final int MAX_TABLES = 1000;
+
+    /** @param tables the ones that have rows */
+    public record DatabaseTables(String name, List<String> tables) {
+    }
 
     private final SearchIndex index;
     private final EmbeddingService embeddingService;
     private final CodeSearchService codeSearchService;
+    private final DatabaseIndexer databaseIndexer;
+    private final List<String> databases;
     private final int maxResults;
 
     public SearchService(SearchIndex index, EmbeddingService embeddingService, CodeSearchService codeSearchService,
-                         CodeSearchProperties properties) {
+                         DatabaseIndexer databaseIndexer, CodeSearchProperties properties) {
         this.index = index;
         this.embeddingService = embeddingService;
         this.codeSearchService = codeSearchService;
+        this.databaseIndexer = databaseIndexer;
+        this.databases = properties.sources().databases().stream().map(CodeSearchProperties.Database::name).toList();
         this.maxResults = properties.search().maxResults();
     }
 
-    public SearchResponse search(SearchRequest request) throws IOException {
+    public SearchResponse search(SearchRequest asked) throws IOException {
         return index.search(searcher -> {
+            SearchRequest request = asked.withMode(usedMode(searcher, asked));
             List<SearchResultItem> results;
             long total;
             // There is no meaning to compare without a query, so just list what the filters let through
@@ -72,7 +84,7 @@ public class SearchService {
             } else {
                 results = semanticSearch(searcher, request);
                 if (request.mode() == SearchMode.HYBRID) {
-                    results = merge(keywordSearch(searcher, request), results);
+                    results = merge(keywordSearch(searcher, request.withQ(Question.subject(request.q()))), results);
                 }
                 total = results.size();
             }
@@ -80,10 +92,38 @@ public class SearchService {
             SearchResponse.Facets facets = new SearchResponse.Facets(
                     facet(searcher, "category", request.withCategory(null), keywordOnly),
                     facet(searcher, "extension", request.withExt(null), keywordOnly),
-                    facet(searcher, "person", request.withFrom(null), keywordOnly));
-            boolean incomplete = codeSearchService.isIndexing() || !keywordOnly && codeSearchService.isEmbedding();
-            return new SearchResponse(total, results, facets, incomplete);
+                    facet(searcher, "person", request.withFrom(null), keywordOnly),
+                    facet(searcher, "noteKind", request.withKind(null), keywordOnly),
+                    facet(searcher, "noteTag", request.withTag(null), keywordOnly),
+                    facet(searcher, "noteStatus", request.withStatus(null), keywordOnly),
+                    facet(searcher, "database", request.withDatabase(null), keywordOnly),
+                    facet(searcher, "table", request.withTable(null), keywordOnly));
+            boolean incomplete = codeSearchService.isIndexing() || databaseIndexer.isIndexing()
+                    || !keywordOnly && codeSearchService.isEmbedding();
+            return new SearchResponse(total, results, facets,
+                    request.mode().name().toLowerCase(Locale.ROOT), incomplete);
         });
+    }
+
+    /** The databases of the settings, with the tables that have rows in the index. */
+    public List<DatabaseTables> databases() throws IOException {
+        return index.search(searcher -> {
+            List<DatabaseTables> all = new ArrayList<>();
+            for (String name : databases) {
+                all.add(new DatabaseTables(name, facet(searcher, "table", SearchRequest.of("", null).withDatabase(name),
+                        true, MAX_TABLES).stream().map(Facet::value).sorted(String.CASE_INSENSITIVE_ORDER).toList()));
+            }
+            return all;
+        });
+    }
+
+    private static SearchMode usedMode(IndexSearcher searcher, SearchRequest request) throws IOException {
+        if (request.mode() != SearchMode.AUTO) {
+            return request.mode();
+        }
+        boolean wordsWillDo = request.q().isEmpty()
+                || !Question.isQuestion(request.q()) && searcher.count(mainQuery(request)) > 0;
+        return wordsWillDo ? SearchMode.KEYWORD : SearchMode.HYBRID;
     }
 
     /** Reads from the index only, so it can't be used to open other files. */
@@ -99,11 +139,11 @@ public class SearchService {
             }
             List<int[]> highlights = q == null || q.isBlank()
                     ? List.of()
-                    : MatchFinder.find(searcher, textQuery(q), new int[] {hits[0].doc}).getFirst().content();
+                    : MatchFinder.find(searcher, textQuery(Question.subject(q)), new int[] {hits[0].doc}).getFirst().content();
             Document doc = searcher.storedFields().document(hits[0].doc);
             return Optional.of(new IndexedDocument(path, doc.get("title"), doc.get("category"), doc.get("extension"),
-                    doc.get("person"), doc.get("folder"), date(doc), List.of(doc.getValues("attachment")),
-                    doc.get("content"), highlights));
+                    doc.get("person"), doc.get("folder"), date(doc), List.of(doc.getValues("attachment")), note(doc), row(doc),
+                    columns(doc), doc.get("content"), highlights));
         });
     }
 
@@ -133,6 +173,9 @@ public class SearchService {
             }
             if (!inContent.isEmpty()) {
                 matchedIn.add("content");
+            }
+            if (matchedIn.isEmpty() && !matches.isEmpty() && doc.get("noteTag") != null) {
+                matchedIn.add("tags");
             }
             results.add(item(doc, hits.scoreDocs[i].score, inTitle, snippet(doc, inContent), matchedIn));
         }
@@ -192,12 +235,26 @@ public class SearchService {
     private static SearchResultItem item(Document doc, float score, List<int[]> titleHighlights, Snippet snippet,
                                          List<String> matchedIn) {
         return new SearchResultItem(doc.get("path"), doc.get("title"), doc.get("category"), doc.get("extension"),
-                doc.get("person"), doc.get("folder"), date(doc), List.of(doc.getValues("attachment")),
+                doc.get("person"), doc.get("folder"), date(doc), List.of(doc.getValues("attachment")), note(doc), row(doc),
                 Float.isNaN(score) ? 0 : score, titleHighlights, snippet, matchedIn);
     }
 
+    private static NoteInfo note(Document doc) {
+        return !"note".equals(doc.get("category")) ? null
+                : new NoteInfo(doc.get("noteKind"), doc.get("noteStatus"), List.of(doc.getValues("noteTag")));
+    }
+
+    private static RowInfo row(Document doc) {
+        return doc.get("database") == null ? null : new RowInfo(doc.get("database"), doc.get("table"));
+    }
+
+    private static List<int[]> columns(Document doc) {
+        return Stream.of(doc.getValues("column"))
+                .map(column -> Stream.of(column.split(" ")).mapToInt(Integer::parseInt).toArray()).toList();
+    }
+
     static String date(Document doc) {
-        return Instant.ofEpochMilli(doc.getField("date").numericValue().longValue()).toString();
+        return doc.getField("date") == null ? null : Instant.ofEpochMilli(doc.getField("date").numericValue().longValue()).toString();
     }
 
     private static Query mainQuery(SearchRequest request) {
@@ -215,7 +272,7 @@ public class SearchService {
     /** Every word has to match somewhere; a match in the title counts more. Never fails on odd input. */
     private static Query textQuery(String q) {
         SimpleQueryParser parser = new SimpleQueryParser(
-                CodeAnalyzer.forQueries(), Map.of("title", 3f, "content", 1f));
+                CodeAnalyzer.forQueries(), Map.of("title", 3f, "tags", 2f, "content", 1f));
         parser.setDefaultOperator(BooleanClause.Occur.MUST);
         return parser.parse(q);
     }
@@ -226,6 +283,21 @@ public class SearchService {
         }
         if (isSet(request.ext())) {
             query.add(new TermQuery(new Term("extension", request.ext())), BooleanClause.Occur.FILTER);
+        }
+        if (isSet(request.kind())) {
+            query.add(new TermQuery(new Term("noteKind", request.kind())), BooleanClause.Occur.FILTER);
+        }
+        if (isSet(request.tag())) {
+            query.add(new TermQuery(new Term("noteTag", request.tag())), BooleanClause.Occur.FILTER);
+        }
+        if (isSet(request.status())) {
+            query.add(new TermQuery(new Term("noteStatus", request.status())), BooleanClause.Occur.FILTER);
+        }
+        if (isSet(request.database())) {
+            query.add(new TermQuery(new Term("database", request.database())), BooleanClause.Occur.FILTER);
+        }
+        if (isSet(request.table())) {
+            query.add(new TermQuery(new Term("table", request.table())), BooleanClause.Occur.FILTER);
         }
         if (isSet(request.from())) {
             SimpleQueryParser parser = new SimpleQueryParser(CodeAnalyzer.forQueries(), Map.of("person", 1f), 0);
@@ -250,18 +322,22 @@ public class SearchService {
 
     private static List<Facet> facet(IndexSearcher searcher, String field, SearchRequest request, boolean counted)
             throws IOException {
+        return facet(searcher, field, request, counted, MAX_FACET_VALUES);
+    }
+
+    private static List<Facet> facet(IndexSearcher searcher, String field, SearchRequest request, boolean counted,
+                                     int max) throws IOException {
         if (MultiDocValues.getSortedSetValues(searcher.getIndexReader(), field) == null) {
             return List.of(); // nothing indexed has this field yet
         }
         // Without counts, offer the values of everything that vector search could return
-        SearchRequest scope = counted ? request : new SearchRequest(
-                "", request.category(), request.ext(), request.from(), request.after(), request.before(), null);
+        SearchRequest scope = counted ? request : request.withQ("");
         FacetsCollector matching = searcher.search(mainQuery(scope), new FacetsCollectorManager());
         StringValueFacetCounts counts = new StringValueFacetCounts(
                 new StringDocValuesReaderState(searcher.getIndexReader(), field), matching);
 
         List<Facet> facets = new ArrayList<>();
-        for (LabelAndValue value : counts.getTopChildren(MAX_FACET_VALUES, field).labelValues) {
+        for (LabelAndValue value : counts.getTopChildren(max, field).labelValues) {
             facets.add(new Facet(value.label, counted ? value.value.intValue() : null));
         }
         return facets;

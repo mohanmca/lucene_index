@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { readDraft, writeDraft } from '../src/drafts';
+import { readDraft, writeDraft, type Draft } from '../src/drafts';
+
+const draft = (text: string, was: string | null = null): Draft => ({ text, was, kind: 'idea', status: '', tags: 'a, b' });
 
 const stored = new Map<string, string>();
 
@@ -14,19 +16,18 @@ beforeEach(() => {
 afterEach(() => Reflect.deleteProperty(globalThis, 'localStorage'));
 
 test('new and existing notes have drafts of their own', () => {
-    writeDraft(null, { text: 'new', was: null });
-    writeDraft('/a.md', { text: 'changed', was: 'old' });
-    expect(readDraft(null)).toEqual({ text: 'new', was: null });
-    expect(readDraft('/a.md')).toEqual({ text: 'changed', was: 'old' });
+    writeDraft(null, draft('new'));
+    writeDraft('/a.md', draft('changed', 'old'));
+    expect(readDraft(null)).toEqual(draft('new'));
+    expect(readDraft('/a.md')).toEqual(draft('changed', 'old'));
     writeDraft(null, null);
     expect(readDraft(null)).toBeNull();
     expect(readDraft('/a.md')?.text).toBe('changed');
 });
 
-test('there is no draft without something to keep', () => {
-    writeDraft(null, { text: '  \n', was: null });
-    writeDraft('/a.md', { text: 'old', was: 'old' });
-    expect(stored.size).toBe(0);
+test('a draft from before notes had tags is still read', () => {
+    stored.set('code-search.draft.', '{"text":"x","was":null}');
+    expect(readDraft(null)).toEqual({ text: 'x', was: null, kind: '', status: '', tags: '' });
 });
 
 test('unusable storage does not get in the way', () => {
@@ -35,6 +36,6 @@ test('unusable storage does not get in the way', () => {
     stored.set('code-search.draft.', '{"text": 5}');
     expect(readDraft(null)).toBeNull();
     Reflect.deleteProperty(globalThis, 'localStorage');
-    expect(() => writeDraft(null, { text: 'x', was: null })).not.toThrow();
+    expect(() => writeDraft(null, draft('x'))).not.toThrow();
     expect(readDraft(null)).toBeNull();
 });

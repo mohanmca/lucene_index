@@ -22,6 +22,12 @@ export function segments(text: string, ranges: Range[]): Segment[] {
     return result;
 }
 
+/** The ranges that touch a part of the text, counted from where that part starts. */
+export function rangesWithin(ranges: Range[], start: number, end: number): Range[] {
+    return ranges.filter(([from, to]) => from < end && to > start)
+        .map(([from, to]) => [Math.max(from, start) - start, Math.min(to, end) - start]);
+}
+
 /** Whether a key press belongs to text that is being written, so that it can't be a shortcut. */
 export function isTyping(event: KeyboardEvent): boolean {
     return event.target instanceof Element && event.target.closest('input, textarea, dialog') !== null;

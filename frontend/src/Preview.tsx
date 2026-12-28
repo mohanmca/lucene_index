@@ -3,8 +3,10 @@ import { deleteNote, openDocument, type IndexedDocument } from './api';
 import { Marked } from './Marked';
 import type { Editing } from './NoteForm';
 import { formatOf, prefersRendered, rememberRendered, renderDocument } from './previewFormat';
+import { KINDS } from './query';
 import { RenderedPreview } from './RenderedPreview';
-import { formatDate, lineNumbers } from './text';
+import { describe } from './Results';
+import { formatDate, lineNumbers, rangesWithin } from './text';
 import type { ColorScheme } from './theme';
 
 interface Props {
@@ -19,6 +21,11 @@ interface Props {
     onEdit: (note: Editing) => void;
     onDeleted: () => void;
     onClose: () => void;
+}
+
+/** Part of the content, with the matches in it. */
+function Part({ doc, start, end }: { doc: IndexedDocument; start: number; end: number }) {
+    return <Marked text={doc.content.slice(start, end)} ranges={rangesWithin(doc.highlights, start, end)} />;
 }
 
 export function Preview({ path, line, source, q, scheme, revision, onEdit, onDeleted, onClose }: Props) {
@@ -149,20 +156,23 @@ export function Preview({ path, line, source, q, scheme, revision, onEdit, onDel
                     {format &&
                         <button type="button" class="switch" role="switch" aria-checked={wanted} onClick={switchView}>Preview</button>}
                     {current && note && <>
-                        <button type="button" onClick={() => onEdit({ path, text: current.content })}>Edit</button>
+                        <button type="button" onClick={() => onEdit({ path, text: current.content, info: current.note })}>Edit</button>
                         <button type="button" onClick={remove} onBlur={() => setDeleting(null)}>
                             {deleting === 'asked' ? 'Move to trash?' : 'Delete'}
                         </button>
                     </>}
-                    {current && !email && !note &&
+                    {current && !email && !note && !current.row &&
                         <button type="button" onClick={copyPath}>{copied ? 'Copied' : 'Copy path'}</button>}
                     <button type="button" aria-label="Close preview" onClick={onClose}>×</button>
                 </div>
                 {deleting === 'failed' && <p role="alert">The note wasn’t deleted. Check that the app is running, then try again.</p>}
                 {current && (
                     <p>
-                        {email ? `${current.person} · ${formatDate(current.date, true)} · ${current.folder}`
-                            : <><code>{current.path}</code> · {formatDate(current.date)}</>}
+                        {email ? `${current.person} · ${formatDate(current.date ?? '', true)} · ${current.folder}`
+                            : current.note ? <span title={current.path}>{[KINDS[current.note.kind ?? ''],
+                                describe(current.note), formatDate(current.date ?? '')].filter(Boolean).join(' · ')}</span>
+                            : current.row ? `${current.row.database} · ${current.row.table}`
+                            : <><code>{current.path}</code> · {formatDate(current.date ?? '')}</>}
                     </p>
                 )}
             </header>
@@ -178,7 +188,19 @@ export function Preview({ path, line, source, q, scheme, revision, onEdit, onDel
             <div class="body" ref={body} tabIndex={0} hidden={page !== null}>
                 {wanted && page === null && <p class="gone">This can’t be shown as a page, so here is its source.</p>}
                 {error && <p class="gone">This is no longer in the index. It may have been moved or deleted.</p>}
-                {current && (
+                {current?.row && (
+                    <table class="row">
+                        <tbody>
+                            {current.columns.map(([start, nameEnd, end]) => (
+                                <tr key={start}>
+                                    <th scope="row"><Part doc={current} start={start} end={nameEnd} /></th>
+                                    <td><Part doc={current} start={nameEnd + 2} end={end} /></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
+                {current && !current.row && (
                     <div class={`text ${current.category}`}>
                         {current.category === 'code' &&
                             <pre class="numbers" aria-hidden="true">{lineNumbers(1, current.content)}</pre>}

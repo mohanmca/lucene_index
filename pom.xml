@@ -72,6 +72,12 @@
             <version>${jgit.version}</version>
         </dependency>
 
+        <!-- Reads SQLite databases; brings SQLite along -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+        </dependency>
+
         <!-- For testing -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

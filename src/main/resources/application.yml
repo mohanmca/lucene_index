@@ -3,6 +3,11 @@ spring:
     name: code-search
   thymeleaf:
     cache: false
+  task:
+    scheduling:
+      pool:
+        # Notes, mail and databases are looked after separately, so that none waits for another
+        size: 3
 
 server:
   # This computer only. The search has no login, so don't open it to the network.
@@ -30,6 +35,18 @@ codesearch:
       # How far back to go, and how often to look for changes
       since: 365d
       refresh: 15m
+    # SQLite files to search. They are only read, never changed. For example:
+    #   databases:
+    #     - name: network-db          # what to type after db:
+    #       file: C:/data/network.db
+    #       exclude: [audit_log, users.password_hash]   # tables or single columns that must not be searched
+    #       titles: [hosts.hostname]  # the column that names a row, where it isn't obvious
+    databases:
+      - name: superheroes
+        file: C:/Users/mohan/Downloads/superheroes.db
+    # How often to look for changes, and how much of a large table to read
+    database-refresh: 15m
+    max-rows-per-table: 100000
   notes:
     # Your own notes, one Markdown file each. Other programs can edit them too
     folder: ${user.home}/code-search-notes

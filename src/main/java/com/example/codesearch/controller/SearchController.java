@@ -37,13 +37,24 @@ public class SearchController {
             @RequestParam(required = false) String from,
             @RequestParam(required = false) @DateTimeFormat(iso = DATE) LocalDate after,
             @RequestParam(required = false) @DateTimeFormat(iso = DATE) LocalDate before,
-            @RequestParam(defaultValue = "keyword") SearchMode mode) throws IOException {
-        return searchService.search(new SearchRequest(q, type, ext, from, after, before, mode));
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String db,
+            @RequestParam(required = false) String table,
+            @RequestParam(defaultValue = "auto") SearchMode mode) throws IOException {
+        return searchService.search(
+                new SearchRequest(q, type, ext, from, after, before, kind, tag, status, db, table, mode));
     }
 
     @GetMapping("/suggest")
     public List<SuggestService.Suggestion> suggest(@RequestParam(defaultValue = "") String q) throws IOException {
         return suggestService.suggest(q);
+    }
+
+    @GetMapping("/databases")
+    public List<SearchService.DatabaseTables> databases() throws IOException {
+        return searchService.databases();
     }
 
     @GetMapping("/document")
